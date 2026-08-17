@@ -196,9 +196,6 @@ elif page == "1️⃣ Upload Master Indicator Sheet":
     st.markdown('<div class="section-header">Step 1: Upload Country-Level or Project-Level Indicator Sheet</div>', unsafe_allow_html=True)
 
     st.markdown('<div class="info-box">', unsafe_allow_html=True)
-    st.markdown("""
-    Upload the country-level indicator master sheet that you received from the M&E team.
-    """)
     st.markdown('</div>', unsafe_allow_html=True)
 
     col1, col2 = st.columns([2, 1])
