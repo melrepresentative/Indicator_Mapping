@@ -193,7 +193,7 @@ if page == "🏠 Home":
 # PAGE: STEP 1 - UPLOAD MASTER SHEET
 # ============================================================================
 elif page == "1️⃣ Upload Master Indicator Sheet":
-    st.markdown('<div class="section-header">Step 1: Upload Country-Level Master Indicator Sheet</div>', unsafe_allow_html=True)
+    st.markdown('<div class="section-header">Step 1: Upload Country-Level or Project-Level Indicator Sheet</div>', unsafe_allow_html=True)
 
     st.markdown('<div class="info-box">', unsafe_allow_html=True)
     st.markdown("""
