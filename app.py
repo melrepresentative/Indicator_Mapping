@@ -147,7 +147,7 @@ st.sidebar.markdown("---")
 
 page = st.sidebar.radio(
     "Steps",
-    ["🏠 Home", "1️⃣ Upload Master Sheet", "2️⃣ Upload Project Data", "3️⃣ Select Columns", "4️⃣ Fill Values", "5️⃣ Download"]
+    ["🏠 Home", "1️⃣ Upload Master Indicator Sheet", "2️⃣ Upload Project Indicator Sheet", "3️⃣ Select Columns", "4️⃣ Fill Values", "5️⃣ Download"]
 )
 
 st.sidebar.markdown("---")
@@ -177,7 +177,7 @@ if page == "🏠 Home":
     ### 🔄 Workflow
 
     ```
-    Step 1: Upload  Master Indicator Sheet
+    Step 1: Upload Master Indicator Sheet
         ↓
     Step 2: Upload Project Indicator Sheet
         ↓
@@ -478,7 +478,7 @@ elif page == "5️⃣ Download":
             st.download_button(
                 label="📥 Download as CSV",
                 data=csv,
-                file_name=f"master_sheet_{st.session_state.project_name}_{datetime.now().strftime('%Y%m%d')}.csv",
+                file_name=f"master_sheet_{st.session_state.project_name}_{datetime.now().strftime('%Y%m%d_%H%M%S')}.csv",
                 mime="text/csv",
                 use_container_width=True
             )
