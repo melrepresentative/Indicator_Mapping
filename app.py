@@ -1,501 +1,206 @@
 """
-Indicator Harmonizer - Indicator Mapping Tool
-Allows focal persons to upload raw project data and map it to country-level master sheet.
+Partner Report -> MIS Input  (Streamlit)
 
-Features:
-- Upload raw project data (any format/structure)
-- Manual indicator mapping (match project indicators to country indicators)
-- Auto-fill values in master sheet format
-- Output file in master sheet structure
+Upload the MIS input file and partner LF reports, check the detected details,
+and download the filled MIS file. Matching is by Indicator_Code; there is no mapping file.
 """
+from collections import Counter
 
-import streamlit as st
 import pandas as pd
-import io
-from datetime import datetime
+import streamlit as st
 
-# Page configuration
-st.set_page_config(
-    page_title="Indicator Mapping Tool",
-    page_icon="📋",
-    layout="wide",
-    initial_sidebar_state="expanded"
-)
+import converter as cv
 
-# Custom CSS
-st.markdown("""
+st.set_page_config(page_title="Partner Report → MIS Input", page_icon="📊", layout="wide")
+
+st.markdown(
+    """
     <style>
-    .main-header {
-        font-size: 2.5rem;
-        font-weight: bold;
-        color: #2c3e50;
-        margin-bottom: 1rem;
-    }
-    .section-header {
-        font-size: 1.5rem;
-        font-weight: bold;
-        color: #2c3e50;
-        margin-top: 2rem;
-        margin-bottom: 1rem;
-        border-bottom: 3px solid #3498db;
-        padding-bottom: 0.5rem;
-    }
-    .step-box {
-        background-color: #ecf0f1;
-        padding: 1.5rem;
-        border-radius: 0.5rem;
-        margin: 1rem 0;
-        border-left: 5px solid #3498db;
-    }
-    .success-box {
-        background-color: #d5f4e6;
-        border: 1px solid #27ae60;
-        color: #145a32;
-        padding: 1rem;
-        border-radius: 0.5rem;
-        margin: 1rem 0;
-    }
-    .info-box {
-        background-color: #d6eaf8;
-        border: 1px solid #3498db;
-        color: #1a5276;
-        padding: 1rem;
-        border-radius: 0.5rem;
-        margin: 1rem 0;
-    }
-    .warning-box {
-        background-color: #fdebd0;
-        border: 1px solid #e67e22;
-        color: #7d3c0a;
-        padding: 1rem;
-        border-radius: 0.5rem;
-        margin: 1rem 0;
-    }
-    .mapping-row {
-        background-color: #f8f9fa;
-        padding: 1rem;
-        margin: 0.5rem 0;
-        border-radius: 0.5rem;
-        border-left: 4px solid #3498db;
-    }
+      h1, h2, h3 {color:#2A3357;}
+      .stDownloadButton button, .stButton button {border-radius:999px;}
+      div[data-testid="stMetricValue"] {color:#485B9A;}
     </style>
-""", unsafe_allow_html=True)
-
-# Initialize session state
-if 'master_sheet_df' not in st.session_state:
-    st.session_state.master_sheet_df = pd.DataFrame()
-if 'project_data_df' not in st.session_state:
-    st.session_state.project_data_df = pd.DataFrame()
-if 'filled_sheet' not in st.session_state:
-    st.session_state.filled_sheet = pd.DataFrame()
-if 'focal_person_name' not in st.session_state:
-    st.session_state.focal_person_name = ""
-if 'project_name' not in st.session_state:
-    st.session_state.project_name = ""
-if 'state_name' not in st.session_state:
-    st.session_state.state_name = ""
-if 'partner_name' not in st.session_state:
-    st.session_state.partner_name = ""
-if 'indicator_column' not in st.session_state:
-    st.session_state.indicator_column = None
-if 'value_column' not in st.session_state:
-    st.session_state.value_column = None
-if 'indicator_code_column' not in st.session_state:
-    st.session_state.indicator_code_column = None
-if 'master_key_column' not in st.session_state:
-    st.session_state.master_key_column = None
-
-# Sidebar
-st.sidebar.markdown("# 📋 Indicator Mapping Tool")
-st.sidebar.markdown("**Data Mapping & Auto-Fill**")
-st.sidebar.markdown("---")
-
-# Focal person info
-focal_name = st.sidebar.text_input(
-    "Your Name",
-    value=st.session_state.get('focal_person_name', ''),
-    placeholder="Enter your name"
-)
-if focal_name:
-    st.session_state.focal_person_name = focal_name
-
-project_name = st.sidebar.text_input(
-    "Project Name",
-    value=st.session_state.get('project_name', ''),
-    placeholder="Enter project name"
-)
-if project_name:
-    st.session_state.project_name = project_name
-
-state_name = st.sidebar.text_input(
-    "State",
-    value=st.session_state.get('state_name', ''),
-    placeholder="Enter state/region"
-)
-if state_name:
-    st.session_state.state_name = state_name
-
-partner_name = st.sidebar.text_input(
-    "Partner",
-    value=st.session_state.get('partner_name', ''),
-    placeholder="Enter partner name"
-)
-if partner_name:
-    st.session_state.partner_name = partner_name
-
-st.sidebar.markdown("---")
-
-page = st.sidebar.radio(
-    "Steps",
-    ["🏠 Home", "1️⃣ Upload Master Indicator Sheet", "2️⃣ Upload Project Indicator Sheet", "3️⃣ Select Columns", "4️⃣ Fill Values", "5️⃣ Download"]
+    """,
+    unsafe_allow_html=True,
 )
 
-st.sidebar.markdown("---")
-st.sidebar.markdown("### 📊 Status")
-col1, col2 = st.sidebar.columns(2)
-with col1:
-    st.metric("Master Indicator Sheet", len(st.session_state.master_sheet_df))
-with col2:
-    st.metric("Project Indicator Sheet", len(st.session_state.project_data_df))
+st.title("Partner Report → MIS Input")
+st.caption("Upload the MIS input file and the partner LF reports. The app matches rows by Indicator_Code and fills "
+           "Annual_Target and Q3 / Q4 achievement into the MIS file.")
 
-# ============================================================================
-# PAGE: HOME
-# ============================================================================
-if page == "🏠 Home":
-    st.markdown('<div class="main-header">📋 Indicator Mapping Tool</div>', unsafe_allow_html=True)
+APP_VERSION = "2026-12-30d"
+if getattr(cv, "VERSION", None) != APP_VERSION:
+    st.warning("app.py and converter.py are from different versions. Download both files again and "
+               "replace the old ones in this folder.")
 
-    st.markdown("""
-    Welcome! This tool helps you map your project indicator data to the country-level indicator master sheet.
+with st.sidebar:
+    st.header("Options")
+    ytd_add = st.toggle("Q4_YTD = Q3 + Q4 for cumulative counts", value=True,
+                        help="On: year-to-date, as the template asks (Q4_YTD = Q3 achievement + Q4 achievement). "
+                             "Point-in-time and stock indicators always use the quarter's own value. "
+                             "Off: Q4_YTD = Q4 achievement exactly as reported.")
+    repair = st.checkbox("Repair broken Check formulas", value=True,
+                         help="The template's Check columns show #REF! because a column was deleted. This rebuilds them.")
 
-    ### 🎯 What This Tool Does
+# ------------------------------------------------------------------ step 1: MIS file
+st.subheader("1. Upload the MIS input file")
+up_mis = st.file_uploader("MIS_Input_[Project]_[Year].xlsx (empty template, or a file you filled before)", type="xlsx")
+if not up_mis:
+    st.info("Upload the MIS input file first. Codes and entry types come from its Indicator_List sheet. "
+            "If it already has rows (for example from Q3), matching rows are updated and new ones are added.")
+    st.stop()
+mis_bytes = up_mis.getvalue()
+try:
+    cfg = cv.load_config(mis_bytes)
+except Exception as e:  # noqa: BLE001
+    st.error(f"Could not read the MIS file: {e}")
+    st.stop()
 
-    1. **You upload** the master indicator sheet and your project indicator sheet
-    2. **You choose** the matching column on each side (join key) and the Value column
-    3. **System joins** the two files on your chosen keys and pulls the value across
-    4. **You download** the filled master sheet
+# ------------------------------------------------------------------ step 2: partner reports
+st.subheader("2. Upload partner LF reports")
+files = st.file_uploader("Drop one or more partner report files (.xlsx)", type="xlsx", accept_multiple_files=True)
+if not files:
+    st.info("File names like **CHAIN_KDHW_M&E Report_2026_Q3_....xlsx** give the project, partner, year and quarter. "
+            "Upload all partners together: files that have an Indicator_Code column (like KDHW) supply the codes for "
+            "files that don't.")
+    st.stop()
 
-    ### 🔄 Workflow
+reports, failed = [], []
+for f in files:
+    try:
+        reports.append(cv.parse_report(f.getvalue(), f.name, cfg))
+    except Exception as e:  # noqa: BLE001
+        failed.append((f.name, str(e)))
+for name, err in failed:
+    st.error(f"**{name}**: {err}")
+if not reports:
+    st.stop()
 
-    ```
-    Step 1: Upload Master Indicator Sheet
-        ↓
-    Step 2: Upload Project Indicator Sheet
-        ↓
-    Step 3: Select Matching Columns (join key) + Value column
-        ↓
-    Step 4: Fill Values (join master key ↔ project key)
-        ↓
-    Step 5: Download Filled Master Sheet
-    ```
-    """)
+# ------------------------------------------------------------------ step 3: check detected details
+st.subheader("3. Check what the app found")
+st.caption("Project, Partner, Year and Quarter come from the file name; State_Region from the report. Fix anything wrong here.")
+rows = []
+for r in reports:
+    rows.append({
+        "File": r.filename,
+        "Project": r.project,
+        "Partner": r.partner_key,
+        "State_Region": r.state_detected or None,
+        "Year": r.year,
+        "Quarter": r.report_quarter,
+        "Indicator rows found": len(r.records),
+        "Has Indicator_Code": "yes" if any(x.code_raw for x in r.records) else "no",
+    })
+edited = st.data_editor(
+    pd.DataFrame(rows),
+    hide_index=True,
+    width="stretch",
+    disabled=["File", "Indicator rows found", "Has Indicator_Code"],
+    column_config={
+        "State_Region": st.column_config.SelectboxColumn(options=cfg.states),
+        "Project": st.column_config.SelectboxColumn(options=cfg.projects),
+        "Quarter": st.column_config.NumberColumn(min_value=1, max_value=4, step=1),
+        "Year": st.column_config.NumberColumn(format="%d", step=1),
+    },
+)
+overrides = {}
+for _, e in edited.iterrows():
+    overrides[e.File] = {"project": e.Project or "", "partner": e.Partner or "",
+                         "state": e.State_Region if isinstance(e.State_Region, str) else "", "year": int(e.Year)}
+for r in reports:
+    r.report_quarter = int(edited.loc[edited.File == r.filename, "Quarter"].iloc[0])
 
-# ============================================================================
-# PAGE: STEP 1 - UPLOAD MASTER SHEET
-# ============================================================================
-elif page == "1️⃣ Upload Master Indicator Sheet":
-    st.markdown('<div class="section-header">Step 1: Upload Country-Level or Project-Level Indicator Sheet</div>', unsafe_allow_html=True)
+# ------------------------------------------------------------------ step 4: unmatched rows
+first = cv.convert(reports, cfg, overrides, ytd_add=ytd_add)
+picks = {}
+if first.unmatched:
+    um = pd.DataFrame(first.unmatched)
+    for col in ("ID", "Indicator", "Suggested", "Partner", "Where", "File"):
+        if col not in um.columns:
+            um[col] = ""
+    if "Group" not in um.columns:  # older converter.py: build the group key here
+        um["Group"] = um["ID"].fillna("").astype(str).where(um["ID"].fillna("").astype(str) != "",
+                                                             um["Indicator"].fillna("").astype(str))
+    grp = (um.groupby("Group", sort=False)
+             .agg(ID=("ID", "first"), Indicator=("Indicator", "first"), Suggested=("Suggested", "first"),
+                  Partners=("Partner", lambda x: ", ".join(sorted(set(x)))), Rows=("Where", "size"))
+             .reset_index())
+    st.subheader("4. Pick codes for rows without a match")
+    st.caption(f"{len(um)} rows in {len(grp)} indicators have no Indicator_Code in any uploaded file. Pick a code to "
+               "include an indicator (it applies to every partner listed), or leave it blank to leave it out. "
+               "Picks are used for this run only.")
+    names = {c: r.Indicator for c, r in cfg.indicator_list.iterrows()}
+    options = [""] + [f"{c} — {n[:70]}" for c, n in names.items()]
+    grp.insert(0, "Pick", "")
+    ed = st.data_editor(
+        grp[["Pick", "ID", "Indicator", "Suggested", "Partners", "Rows", "Group"]],
+        hide_index=True, width="stretch", key="picker",
+        disabled=["ID", "Indicator", "Suggested", "Partners", "Rows", "Group"],
+        column_config={"Pick": st.column_config.SelectboxColumn("Pick a code", options=options, width="large"),
+                       "Group": None},
+    )
+    chosen = {g: p.split(" — ")[0] for g, p in zip(ed.Group, ed.Pick) if p}
+    for _, r in um.iterrows():
+        if r.Group in chosen:
+            picks[(r.File, r.Where)] = chosen[r.Group]
+    step = "5"
+else:
+    step = "4"
 
-    st.markdown('<div class="info-box">', unsafe_allow_html=True)
-    st.markdown('</div>', unsafe_allow_html=True)
+# ------------------------------------------------------------------ review and download
+st.subheader(f"{step}. Review and download")
+res = cv.convert(reports, cfg, overrides, picks, ytd_add=ytd_add)
+data = cv.write_workbook(res, mis_bytes, repair=repair)
 
-    col1, col2 = st.columns([2, 1])
+lv = Counter(f.level for f in res.flags)
+c1, c2, c3, c4, c5 = st.columns(5)
+c1.metric("Target rows", len(res.target_rows))
+c2.metric("Achievement rows", len(res.ach_rows))
+c3.metric("Left out (no code)", len(res.unmatched))
+c4.metric("Need a look", lv["error"] + lv["warning"])
+c5.metric("Notes", lv["info"])
 
-    with col1:
-        master_file = st.file_uploader(
-            "Upload Master Indicator Sheet (CSV or Excel)",
-            type=["csv", "xlsx"],
-            key="master_upload"
-        )
+projects = sorted({r["Project"] for r in res.ach_rows}) or ["Project"]
+years = sorted({str(r["Year"]) for r in res.ach_rows}) or ["Year"]
+fname = f"MIS_Input_{'+'.join(projects)}_{'+'.join(years)}.xlsx"
+st.download_button(f"⬇ Download {fname}", data, file_name=fname, type="primary",
+                   mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+st.caption("The file also has a Conversion_Log sheet listing everything below.")
 
-    if master_file is not None:
-        if master_file.name.endswith('.csv'):
-            st.session_state.master_sheet_df = pd.read_csv(master_file)
-        else:
-            st.session_state.master_sheet_df = pd.read_excel(master_file)
-        st.success(f"✅ Master sheet loaded: {len(st.session_state.master_sheet_df)} indicators")
-
-    if len(st.session_state.master_sheet_df) > 0:
-        st.markdown("### 📋 Master Sheet Preview")
-        st.dataframe(st.session_state.master_sheet_df, use_container_width=True)
-
-# ============================================================================
-# PAGE: STEP 2 - UPLOAD PROJECT DATA
-# ============================================================================
-elif page == "2️⃣ Upload Project Indicator Sheet":
-    st.markdown('<div class="section-header">Step 2: Upload Your Project Indicator Sheet</div>', unsafe_allow_html=True)
-
-    if len(st.session_state.master_sheet_df) == 0:
-        st.warning("⚠️ Please upload the master sheet first (Step 1)")
+tab_issue, tab_t, tab_a, tab_skip = st.tabs(["Needs a look", "Target", "Achievement", "Notes and skipped rows"])
+flag_df = pd.DataFrame([f.__dict__ for f in res.flags]) if res.flags else pd.DataFrame(columns=["level", "partner", "source", "code", "message"])
+flag_df.columns = ["Level", "Partner", "Source", "Indicator_Code", "Message"]
+with tab_issue:
+    d = flag_df[flag_df.Level.isin(["error", "warning"])]
+    if d.empty:
+        st.success("Nothing needs a look.")
     else:
-        st.markdown('<div class="info-box">', unsafe_allow_html=True)
-        st.markdown("""
-        Upload your raw project indicator data. It can have any structure or column names.
-        """)
-        st.markdown('</div>', unsafe_allow_html=True)
+        st.dataframe(d, hide_index=True, width="stretch")
+with tab_t:
+    t = pd.DataFrame(res.target_rows)
+    if not t.empty:
+        st.dataframe(t[["Project", "Partner", "Year", "Indicator_Code", "Indicator", "Annual_Target", "Remarks"]],
+                     hide_index=True, width="stretch")
+with tab_a:
+    a = pd.DataFrame(res.ach_rows)
+    if not a.empty:
+        st.dataframe(a[["Project", "Partner", "Year", "State_Region", "Indicator_Code", "Indicator", "Entry_Type",
+                        "Q1_YTD", "Q2_YTD", "Q3_YTD", "Q4_YTD", "Remarks"]], hide_index=True, width="stretch")
+with tab_skip:
+    st.dataframe(flag_df[flag_df.Level == "info"], hide_index=True, width="stretch")
 
-        col1, col2 = st.columns([2, 1])
-
-        with col1:
-            project_file = st.file_uploader(
-                "Upload Your Project Indicator Sheet (CSV or Excel)",
-                type=["csv", "xlsx"],
-                key="project_upload"
-            )
-
-        if project_file is not None:
-            if project_file.name.endswith('.csv'):
-                st.session_state.project_data_df = pd.read_csv(project_file)
-            else:
-                st.session_state.project_data_df = pd.read_excel(project_file)
-            st.success(f"✅ Project data loaded: {len(st.session_state.project_data_df)} rows")
-
-        if len(st.session_state.project_data_df) > 0:
-            st.markdown("### 📊 Your Project Data Preview")
-            st.dataframe(st.session_state.project_data_df, use_container_width=True)
-
-# ============================================================================
-# PAGE: STEP 3 - SELECT COLUMNS
-# ============================================================================
-elif page == "3️⃣ Select Columns":
-    st.markdown('<div class="section-header">Step 3: Select Matching & Value Columns</div>', unsafe_allow_html=True)
-
-    if len(st.session_state.master_sheet_df) == 0 or len(st.session_state.project_data_df) == 0:
-        st.warning("⚠️ Please upload both master sheet and project data first")
-    else:
-        st.markdown('<div class="info-box">', unsafe_allow_html=True)
-        st.markdown("""
-        Pick the **matching column on each side** (they can be named differently — e.g. the master
-        might use *Indicator No* or *Indicator ID*), plus the **Value** column to pull numbers from.
-        The tool joins master ↔ project on the two matching columns and copies the value across.
-        """)
-        st.markdown('</div>', unsafe_allow_html=True)
-
-        master_columns = st.session_state.master_sheet_df.columns.tolist()
-        your_columns = st.session_state.project_data_df.columns.tolist()
-
-        def _guess_key(cols):
-            # Prefer an indicator-specific key; only fall back to a bare 'ID' if none exists.
-            priority = ('indicator no.', 'indicator no', 'indicator id', 'indicator code', 'indicator number')
-            for i, c in enumerate(cols):
-                if str(c).strip().lower() in priority:
-                    return i
-            for i, c in enumerate(cols):
-                if str(c).strip().lower() == 'id':
-                    return i
-            return 0
-
-        def _guess_value(cols):
-            for i, c in enumerate(cols):
-                if str(c).strip().lower() in ('value', 'total', 'achievement', 'result'):
-                    return i
-            return 0
-
-        st.markdown("### 🔗 Matching Columns")
-        col1, col2 = st.columns(2)
-        with col1:
-            st.markdown("**Master matching column**")
-            master_key = st.selectbox(
-                "Which master column is the key?",
-                master_columns,
-                index=_guess_key(master_columns),
-                key="master_key_select",
-                label_visibility="collapsed"
-            )
-            st.session_state.master_key_column = master_key
-        with col2:
-            st.markdown("**Project matching column**")
-            proj_key = st.selectbox(
-                "Which project column is the key?",
-                your_columns,
-                index=_guess_key(your_columns),
-                key="proj_key_select",
-                label_visibility="collapsed"
-            )
-            st.session_state.indicator_code_column = proj_key
-
-        st.markdown("### 🔢 Value Column")
-        st.markdown("**Project value column**")
-        value_col = st.selectbox(
-            "Which project column contains the values?",
-            your_columns,
-            index=_guess_value(your_columns),
-            key="value_column_select",
-            label_visibility="collapsed"
-        )
-        st.session_state.value_column = value_col
-
-        if st.session_state.master_key_column and st.session_state.indicator_code_column and st.session_state.value_column:
-            st.info(
-                f"✅ Ready. Join **master '{st.session_state.master_key_column}'** ↔ "
-                f"**project '{st.session_state.indicator_code_column}'**, pulling values from "
-                f"**'{st.session_state.value_column}'**. Go to Step 4: Fill Values."
-            )
-
-# ============================================================================
-# PAGE: STEP 4 - FILL VALUES
-# ============================================================================
-elif page == "4️⃣ Fill Values":
-    st.markdown('<div class="section-header">Step 4: Fill Master Sheet (join on your chosen columns)</div>', unsafe_allow_html=True)
-
-    if len(st.session_state.master_sheet_df) == 0 or len(st.session_state.project_data_df) == 0:
-        st.warning("⚠️ Please upload both files first")
-    elif not st.session_state.value_column:
-        st.warning("⚠️ Please select the Value column first (Step 3)")
-    elif not st.session_state.master_key_column or not st.session_state.indicator_code_column:
-        st.warning("⚠️ Please select the master and project matching columns first (Step 3)")
-    else:
-        master_code_col = st.session_state.master_key_column
-        proj_code_col = st.session_state.indicator_code_column
-
-        st.success(
-            f"🔎 **Join** master **'{master_code_col}'** ↔ project **'{proj_code_col}'**, "
-            f"then pull the value from **'{st.session_state.value_column}'**."
-        )
-
-        if st.button("🔄 Fill Master Sheet"):
-            filled_sheet = st.session_state.master_sheet_df.copy()
-            project_data = st.session_state.project_data_df.copy()
-
-            # Value starts blank; it is filled only where a matching project row is found.
-            # Use object dtype so blanks ('') and numeric values can coexist in the column.
-            filled_sheet['Value'] = pd.Series([''] * len(filled_sheet), index=filled_sheet.index, dtype=object)
-            filled_sheet['Data Reported?'] = 'No'
-
-            matched_count = 0
-
-            def _sum_values(rows):
-                """Sum the selected value column across matched project rows (safe / numeric)."""
-                total = 0.0
-                got = False
-                for _, r in rows.iterrows():
-                    v = pd.to_numeric(r.get(st.session_state.value_column), errors='coerce')
-                    if pd.notna(v):
-                        total += float(v)
-                        got = True
-                return (total, got)
-
-            for idx, master_row in filled_sheet.iterrows():
-                matched = False
-                total_value, got_value = 0.0, False
-
-                # Join master key == project key, then pull value
-                if proj_code_col and master_code_col:
-                    master_code = str(master_row[master_code_col]).strip()
-                    if master_code and master_code.lower() != 'nan':
-                        code_matches = project_data[
-                            project_data[proj_code_col].astype(str).str.strip() == master_code
-                        ]
-                        if len(code_matches) > 0:
-                            matched = True
-                            total_value, got_value = _sum_values(code_matches)
-
-                if matched:
-                    filled_sheet.at[idx, 'Data Reported?'] = 'Yes'
-                    matched_count += 1
-                    if got_value:
-                        filled_sheet.at[idx, 'Value'] = total_value
-
-            # Add metadata
-            filled_sheet['Last Updated'] = datetime.now().strftime('%Y-%m-%d')
-            if st.session_state.focal_person_name:
-                filled_sheet['Responsible Officer'] = st.session_state.focal_person_name
-            if st.session_state.state_name:
-                filled_sheet['State'] = st.session_state.state_name
-            if st.session_state.project_name:
-                filled_sheet['Project'] = st.session_state.project_name
-            if st.session_state.partner_name:
-                filled_sheet['Partner'] = st.session_state.partner_name
-
-            st.session_state.filled_sheet = filled_sheet
-            st.success(
-                f"✅ Done — **{matched_count}** master indicator(s) matched project data and had their values filled."
-            )
-            st.info(
-                "Values are pulled straight from your selected value column "
-                f"(**'{st.session_state.value_column}'**). Unmatched indicators stay blank — enter those manually."
-            )
-
-        if len(st.session_state.filled_sheet) > 0:
-            st.markdown("### 📋 Filled Master Sheet Preview")
-            st.dataframe(st.session_state.filled_sheet, use_container_width=True)
-
-            st.markdown("### 📊 Summary")
-            col1, col2, col3, col4 = st.columns(4)
-            with col1:
-                if 'Data Reported?' in st.session_state.filled_sheet.columns:
-                    matched = int((st.session_state.filled_sheet['Data Reported?'] == 'Yes').sum())
-                else:
-                    matched = 0
-                st.metric("Indicators with Data", matched)
-            with col2:
-                total_value = pd.to_numeric(
-                    st.session_state.filled_sheet['Value'], errors='coerce'
-                ).sum()
-                st.metric("Total Value", f"{total_value:,.0f}")
-            with col3:
-                state_display = st.session_state.state_name if st.session_state.state_name else "--"
-                st.metric("State", state_display)
-            with col4:
-                partner_display = st.session_state.partner_name if st.session_state.partner_name else "--"
-                st.metric("Partner", partner_display)
-
-# ============================================================================
-# PAGE: STEP 6 - DOWNLOAD
-# ============================================================================
-elif page == "5️⃣ Download":
-    st.markdown('<div class="section-header">Step 6: Download Your Filled Master Sheet</div>', unsafe_allow_html=True)
-
-    if len(st.session_state.filled_sheet) == 0:
-        st.warning("⚠️ Please fill the master sheet first (Step 4)")
-    else:
-        st.markdown('<div class="success-box">', unsafe_allow_html=True)
-        st.markdown("✅ Your master sheet is ready to download!")
-        st.markdown('</div>', unsafe_allow_html=True)
-
-        col1, col2 = st.columns(2)
-
-        with col1:
-            # Download as Excel
-            output = io.BytesIO()
-            with pd.ExcelWriter(output, engine='openpyxl') as writer:
-                st.session_state.filled_sheet.to_excel(writer, sheet_name='Country Indicators', index=False)
-            output.seek(0)
-
-            st.download_button(
-                label="📥 Download as Excel",
-                data=output.getvalue(),
-                file_name=f"master_sheet_{st.session_state.project_name}_{datetime.now().strftime('%Y%m%d_%H%M%S')}.xlsx",
-                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                use_container_width=True
-            )
-
-        with col2:
-            # Download as CSV
-            csv = st.session_state.filled_sheet.to_csv(index=False)
-            st.download_button(
-                label="📥 Download as CSV",
-                data=csv,
-                file_name=f"master_sheet_{st.session_state.project_name}_{datetime.now().strftime('%Y%m%d_%H%M%S')}.csv",
-                mime="text/csv",
-                use_container_width=True
-            )
-
-        st.markdown("### 📋 Final Master Sheet")
-        st.dataframe(st.session_state.filled_sheet, use_container_width=True)
-
-        st.markdown("### 📊 Submission Info")
-        col1, col2, col3, col4, col5 = st.columns(5)
-        with col1:
-            focal_display = st.session_state.focal_person_name if st.session_state.focal_person_name else "--"
-            st.metric("Focal Person", focal_display)
-        with col2:
-            project_display = st.session_state.project_name if st.session_state.project_name else "--"
-            st.metric("Project", project_display)
-        with col3:
-            state_display = st.session_state.state_name if st.session_state.state_name else "--"
-            st.metric("State", state_display)
-        with col4:
-            partner_display = st.session_state.partner_name if st.session_state.partner_name else "--"
-            st.metric("Partner", partner_display)
-        with col5:
-            st.metric("Date", datetime.now().strftime('%Y-%m-%d'))
+with st.expander("How the app works"):
+    st.markdown(
+        """
+- **Project, Partner, Year, Quarter** come from the file name (CHAIN_BPHWT_M&E Report_2026_Q3_... gives CHAIN,
+  BPHWT, 2026, Q3). Fix them at step 3 if needed.
+- **Matching:** 1) the file's own Indicator_Code column, 2) the same LF ID (or wording) in another uploaded file
+  that has a code, 3) the exact indicator name in the MIS file's Indicator_List. Anything else is listed at step 4.
+- **Annual_Target** = the LF's annual / period target column (e.g. *2026 May - 2026 Dec*), one row per
+  Project + Partner + Year + code. Blank or TBC stays empty and is listed.
+- **Achievement** = the Q3 Achievement and Q4 Achievement columns. Q3_YTD = Q3. Q4_YTD = Q3 + Q4 for cumulative
+  counts (switch in the sidebar); point-in-time and facility / committee counts use the Q4 value.
+- Percentages and rates are left out (MIS rule). Rows that map to the same code are added together.
+- Every run adds a Conversion_Log sheet to the downloaded file.
+        """
+    )
